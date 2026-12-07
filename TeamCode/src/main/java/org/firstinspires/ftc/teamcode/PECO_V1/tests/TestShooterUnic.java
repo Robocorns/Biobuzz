@@ -34,13 +34,11 @@ public class TestShooterUnic extends LinearOpMode {
     public static int vel = 0;
     public static int nang = 0;
     public static double angleKp = 20.0;
-
-    public static double VELOCITY_FILTER = 0.70;
     public static double transferSpeed = 1.0;
     public static double BALL_VELOCITY_DROP = 40;
-
+    public static int useFirstBallLogic = 0;
     // ================= VARIABILE INTERNE =================
-    private double filteredVelocity = 0;
+
     private boolean blockOpen = false;
     private boolean firstBallDetected = false;
     private boolean launcherReady = false;
@@ -80,8 +78,9 @@ public class TestShooterUnic extends LinearOpMode {
         double lastI = lansI;
         double lastD = lansD;
         double lastF = lansF;
+        double hoodAngle=0;
 
-        int bile = 0;
+
 
         telemetry.addLine("Pregatit. Apasa START.");
         telemetry.update();
@@ -94,14 +93,7 @@ public class TestShooterUnic extends LinearOpMode {
 
             gm1 = PanelsGamepad.INSTANCE.getFirstManager().asCombinedFTCGamepad(gamepad1);
 
-            hardware.ledR.setPosition(hardware.servDegreesToTicks(170));
-            hardware.ledL.setPosition(hardware.servDegreesToTicks(170));
-
-            boolean intrerupt = !hardware.beamBreak.getState();
-            if (intrerupt) bile++;
-
             double Avel = hardware.lans.getVelocity();
-            filteredVelocity += VELOCITY_FILTER * (Avel - filteredVelocity);
 
             // ================= MECANUM DRIVE =================
             double y = -gm1.left_stick_y;
@@ -120,42 +112,46 @@ public class TestShooterUnic extends LinearOpMode {
                 firstBallDetected = false;
                 launcherReady = false;
                 launcherReferenceVelocity = 0;
-                bile = 0;
                 hardware.block.setPosition(hardware.servDegreesToTicks(80));
             }
             aPressed = gm1.a;
 
             if (gm1.b && !bPressed) {
                 blockOpen = false;
-                hardware.block.setPosition(hardware.servDegreesToTicks(0));
+                firstBallDetected = false; // Resetăm și aici pentru siguranță la închidere
+                launcherReady = false;
+                hardware.block.setPosition(hardware.servDegreesToTicks(10));
             }
             bPressed = gm1.b;
 
             // ================= FIRST BALL DETECTION =================
-            if (blockOpen && !firstBallDetected && vel > 0) {
+            if (useFirstBallLogic == 1 && blockOpen && !firstBallDetected && vel > 0) {
                 if (!launcherReady) {
-                    if (filteredVelocity >= vel) {
+                    if (Avel >= vel - 15) {
                         launcherReady = true;
-                        launcherReferenceVelocity = filteredVelocity;
+                        launcherReferenceVelocity = Avel;
                     }
                 } else {
-                    double velocityDrop = launcherReferenceVelocity - filteredVelocity;
+                    double velocityDrop = launcherReferenceVelocity - Avel;
                     if (velocityDrop >= BALL_VELOCITY_DROP) {
                         firstBallDetected = true;
                     } else {
-                        launcherReferenceVelocity += 0.1 * (filteredVelocity - launcherReferenceVelocity);
+                        launcherReferenceVelocity += 0.1 * (Avel - launcherReferenceVelocity);
                     }
                 }
             }
 
             // ================= HOOD CONTROL =================
-            double hoodAngle;
-            if (blockOpen && !firstBallDetected) {
-                hoodAngle = CalculatedAngle(nang + 25, filteredVelocity, vel, angleKp);
-            } else if (firstBallDetected) {
-                hoodAngle = CalculatedAngle(nang - 25, filteredVelocity, vel, angleKp);
+            if (useFirstBallLogic == 1) {
+                if (blockOpen && !firstBallDetected) {
+                    hoodAngle = nang + 25;
+                } else if (firstBallDetected) {
+                    hoodAngle = CalculatedAngle(nang, Avel, vel, angleKp);
+                } else {
+                    hoodAngle = nang;
+                }
             } else {
-                hoodAngle = CalculatedAngle(nang, filteredVelocity, vel, angleKp);
+                hoodAngle = CalculatedAngle(nang, Avel, vel, angleKp);
             }
 
             hoodAngle = Math.max(0, Math.min(190, hoodAngle));
@@ -172,11 +168,12 @@ public class TestShooterUnic extends LinearOpMode {
             }
 
             // ================= HARDWARE CONTROL =================
-            hardware.lans.setVelocity(vel);
+            hardware.lans.setVelocity(-vel);
 
             double transferPower = (gm1.left_trigger - gm1.right_trigger) * transferSpeed;
             hardware.transfer.setPower(transferPower);
             hardware.poatetransfer.setPower(transferPower);
+            hardware.depoli.setPosition(hardware.servDegreesToTicks(0));
 
             // ================= TELEMETRY PANELS =================
             tm.addData("P", lansP);
@@ -184,22 +181,18 @@ public class TestShooterUnic extends LinearOpMode {
             tm.addData("D", lansD);
             tm.addData("F", lansF);
 
-            tm.addData("Velocity TARGET", vel);
+            tm.addData("Velocity TARGET", -vel);
             tm.addData("Velocity ACTUAL", Avel);
-            tm.addData("Filtered Velocity", filteredVelocity);
 
             tm.addData("Hood NANGLE", nang);
-            tm.addData("Calculated Angle", CalculatedAngle(nang, filteredVelocity, vel, angleKp));
-            tm.addData("Hood Actual Target", hoodAngle);
+            tm.addData("Hood Actual", hoodAngle);
+            tm.addData("citire hood", hardware.servTicksToDegrees(hardware.hood.getPosition()));
 
-            tm.addData("Block Open", blockOpen);
-            tm.addData("Velocity Drop", launcherReferenceVelocity - filteredVelocity);
+            tm.addData("Velocity Drop", launcherReferenceVelocity - Avel);
             tm.addData("First Ball Detected", firstBallDetected);
 
             tm.addData("TRANSFER SPEED", transferSpeed);
             tm.addData("Transfer Power", transferPower);
-            tm.addData("bilute", bile);
-
             tm.update();
 
             telemetry.addData("Target RPM", vel);

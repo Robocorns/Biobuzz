@@ -54,6 +54,7 @@ public class PecosHardware {
         lans.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(p, i, d, f));
     }
     public double servDegreesToTicks(double degrees){return (double) degrees/320.0;}
+    public double servTicksToDegrees(double ticks){return (double) ticks*360.0;}
     public void setLansVel(double targ){
         this.targ=targ;
 ;

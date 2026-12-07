@@ -1,4 +1,3 @@
-
 package org.firstinspires.ftc.teamcode.PECO_V1.tests;
 
 import com.arcrobotics.ftclib.controller.PIDFController;
@@ -20,19 +19,20 @@ public class HeadingTest extends LinearOpMode {
     private Follower follower;
     private PecosHardware hardware;
 
-    private final int Hive_Y = 68;
-    private final int Hive_X = 60;
+    private final double Hive_X = 60.0;
+    private final double Hive_Y = 60.0;
+    private double activeHiveY = Hive_Y;
 
     private double rx;
 
     // ================= PID CONSTANTS =================
-
-    private double p = 0.015;
+    // Scaled for radian error (1 rad ≈ 57.3 deg)
+    private double p = 0.60;
     private double i = 0.0;
-    private double d = 0.05;
+    private double d = 0.0;
     private double f = 0.0;
 
-    private double step = 0.001;
+    private double step = 0.01;
 
     // PID LIMITS
     private final double MAX_TURN = 0.7;
@@ -49,8 +49,7 @@ public class HeadingTest extends LinearOpMode {
     @Override
     public void runOpMode() throws InterruptedException {
 
-        PIDFController headingpid =
-                new PIDFController(p, i, d, f);
+        PIDFController headingpid = new PIDFController(p, i, d, f);
 
         hardware = new PecosHardware(hardwareMap);
 
@@ -84,9 +83,9 @@ public class HeadingTest extends LinearOpMode {
 
             // ================= PID TUNING =================
 
-            if (gamepad2.right_bumper) step = 0.01;
-            else if (gamepad2.left_bumper) step = 0.0001;
-            else step = 0.001;
+            if (gamepad2.right_bumper) step = 0.05;
+            else if (gamepad2.left_bumper) step = 0.001;
+            else step = 0.01;
 
             if (gamepad2.dpad_up && !lastUp) p += step;
             if (gamepad2.dpad_down && !lastDown) p -= step;
@@ -116,14 +115,20 @@ public class HeadingTest extends LinearOpMode {
 
             headingpid.setPIDF(p, i, d, f);
 
-            // ================= HEADING =================
+            // ================= HEADING & DYNAMIC TARGET =================
 
             Pose currentPose = follower.pose();
-
             double heading = currentPose.heading();
 
+            // Add +24 to Hive_Y when crossing the Y = 72 line (with 1-inch hysteresis)
+            if (currentPose.y() > 73.0) {
+                activeHiveY = Hive_Y + 24.0;
+            } else if (currentPose.y() < 71.0) {
+                activeHiveY = Hive_Y;
+            }
+
             double targetHeading = Math.atan2(
-                    Hive_Y - currentPose.y(),
+                    activeHiveY - currentPose.y(),
                     Hive_X - currentPose.x()
             );
 
@@ -133,8 +138,6 @@ public class HeadingTest extends LinearOpMode {
                     Math.sin(aux),
                     Math.cos(aux)
             );
-
-            // ================= PID ACTIVATION =================
 
             // ================= PID CONTROL =================
 
@@ -147,15 +150,14 @@ public class HeadingTest extends LinearOpMode {
             double turn = 0;
 
             if (pidActive) {
+                // Negate output: +rx turns clockwise (-heading), while +error requires counter-clockwise (+heading)
+                turn = -headingpid.calculate(0, error);
 
-                turn = headingpid.calculate(0, error);
+                turn = Math.max(-MAX_TURN, Math.min(MAX_TURN, turn));
 
-                turn = Math.max(-0.7, Math.min(0.7, turn));
-
-                if (Math.abs(error) < Math.toRadians(0.5)) {
+                if (Math.abs(error) < DEADBAND) {
                     turn = 0;
                 }
-
             } else {
                 headingpid.reset();
             }
@@ -167,11 +169,8 @@ public class HeadingTest extends LinearOpMode {
             double y = -gamepad1.left_stick_y;
             double x = gamepad1.left_stick_x * 1.1;
 
-            double rotx = x * Math.cos(-heading)
-                    - y * Math.sin(-heading);
-
-            double roty = x * Math.sin(-heading)
-                    + y * Math.cos(-heading);
+            double rotx = x * Math.cos(-heading) - y * Math.sin(-heading);
+            double roty = x * Math.sin(-heading) + y * Math.cos(-heading);
 
             if (pidActive) {
                 rx = turn;
@@ -197,29 +196,20 @@ public class HeadingTest extends LinearOpMode {
             // ================= TELEMETRY =================
 
             telemetry.addLine("===== HEADING PID TUNER =====");
-
             telemetry.addData("P", "%.5f", p);
             telemetry.addData("I", "%.5f", i);
             telemetry.addData("D", "%.5f", d);
             telemetry.addData("F", "%.5f", f);
-
             telemetry.addData("Step", "%.5f", step);
 
             telemetry.addLine("-----------------------------");
-
-            telemetry.addData("Target Heading", "%.2f deg",
-                    Math.toDegrees(targetHeading));
-
-            telemetry.addData("Current Heading", "%.2f deg",
-                    Math.toDegrees(heading));
-
-            telemetry.addData("Error", "%.2f deg",
-                    Math.toDegrees(error));
-
+            telemetry.addData("Robot Pose", "(%.1f, %.1f)", currentPose.x(), currentPose.y());
+            telemetry.addData("Active Hive Target", "(%.1f, %.1f)", Hive_X, activeHiveY);
+            telemetry.addData("Target Heading", "%.2f deg", Math.toDegrees(targetHeading));
+            telemetry.addData("Current Heading", "%.2f deg", Math.toDegrees(heading));
+            telemetry.addData("Error", "%.2f deg", Math.toDegrees(error));
             telemetry.addData("Turn Power", "%.3f", turn);
-
             telemetry.addData("PID Active", pidActive);
-
             telemetry.addData("P contribution", "%.5f", p * error);
 
             telemetry.update();

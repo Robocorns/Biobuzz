@@ -12,11 +12,12 @@ public class MiscareSub extends SubsystemBase {
     private final Follower follower;
     private final PIDFController headingPID;
 
-    private final double HIVE_X = 60;
-    private final double HIVE_Y = 68;
+    private final double HIVE_X = 60.0;
+    private final double HIVE_Y = 60.0;
+    private double activeHiveX = HIVE_X;
 
     private final double MAX_TURN = 0.7;
-    private final double DEADBAND = Math.toRadians(2);
+    private final double DEADBAND = Math.toRadians(2.0);
 
     private boolean headingEnabled = false;
 
@@ -34,10 +35,11 @@ public class MiscareSub extends SubsystemBase {
         this.bL = bL;
         this.bR = bR;
 
+        // Replace with your final tuned values from HeadingTest
         headingPID = new PIDFController(
-                0.05,
+                0.60,
                 0.0,
-                0.05,
+                0.0,
                 0.0
         );
     }
@@ -45,44 +47,57 @@ public class MiscareSub extends SubsystemBase {
     // ================= HEADING =================
 
     public void setHeadingEnabled(boolean enabled) {
-
-        if (enabled && !headingEnabled) {
+        if (enabled != headingEnabled) {
             headingPID.reset();
         }
-
-        if (!enabled && headingEnabled) {
-            headingPID.reset();
-        }
-
         headingEnabled = enabled;
     }
 
-    private double getTargetHeading() {
+    public boolean isHeadingEnabled() {
+        return headingEnabled;
+    }
 
+    public void setPIDF(double p, double i, double d, double f) {
+        headingPID.setPIDF(p, i, d, f);
+    }
+
+    private void updateTargetY(Pose pose) {
+        // Add +24 to HIVE_Y when passing the Y = 72 line (with 1-inch hysteresis)
+        if (pose.x() > 73.0) {
+            activeHiveX = HIVE_X + 24.0;
+        } else if (pose.x() < 71.0) {
+            activeHiveX = HIVE_X;
+        }
+    }
+
+    public double getActiveHiveX() {
+        return activeHiveX;
+    }
+
+    private double getTargetHeading() {
         Pose pose = follower.pose();
+        updateTargetY(pose);
 
         return Math.atan2(
-                HIVE_Y - pose.y(),
+                activeHiveX - pose.y(),
                 HIVE_X - pose.x()
-        )+Math.PI/2;
+        ) - Math.PI / 2;
+    }
+
+    public double getHeadingError() {
+        double error = getTargetHeading() - follower.pose().heading();
+        return Math.atan2(Math.sin(error), Math.cos(error));
     }
 
     private double getTurnPower() {
-
-        double heading = follower.pose().heading();
-
-        double error = getTargetHeading() - heading;
-
-        error = Math.atan2(
-                Math.sin(error),
-                Math.cos(error)
-        );
+        double error = getHeadingError();
 
         if (Math.abs(error) < DEADBAND) {
             return 0;
         }
 
-        double turn = headingPID.calculate(0, error);
+        // Negate output: +rx turns clockwise (-heading), while +error needs counter-clockwise (+heading)
+        double turn = -headingPID.calculate(0, error);
 
         return Math.max(-MAX_TURN, Math.min(MAX_TURN, turn));
     }
@@ -90,15 +105,11 @@ public class MiscareSub extends SubsystemBase {
     // ================= DRIVE =================
 
     public void drive(double x, double y, double rotation) {
-
         double heading = follower.pose().heading();
 
         // Field-centric transformation
-        double rotx = x * Math.cos(-heading)
-                - y * Math.sin(-heading);
-
-        double roty = x * Math.sin(-heading)
-                + y * Math.cos(-heading);
+        double rotx = x * Math.cos(-heading) - y * Math.sin(-heading);
+        double roty = x * Math.sin(-heading) + y * Math.cos(-heading);
 
         double rx = headingEnabled ? getTurnPower() : rotation;
 
@@ -123,12 +134,5 @@ public class MiscareSub extends SubsystemBase {
         fR.setPower(0);
         bL.setPower(0);
         bR.setPower(0);
-    }
-
-    public double getHeadingError() {
-
-        double error = getTargetHeading() - follower.pose().heading();
-
-        return Math.atan2(Math.sin(error), Math.cos(error));
     }
 }
